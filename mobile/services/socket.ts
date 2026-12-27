@@ -1,23 +1,13 @@
+import { Alert } from 'react-native';
 import { io, Socket } from 'socket.io-client';
-import { BluffPayload, Card, CardValue, FlipPayload, RoomPublic } from '../types/game';
+import { Card, RoomPublic } from '../types/game';
 import { BACKEND_URL } from './backendUrl';
 
 export type ServerToClientEvents = {
   'socket:ready': (payload: { socketId: string }) => void;
   'room:joined': (payload: { roomCode: string; playerId: string }) => void;
   'room:updated': (payload: { room: RoomPublic }) => void;
-  'game:started': (payload: { room: RoomPublic }) => void;
   'player:hand': (payload: { roomCode: string; playerId: string; hand: Card[] }) => void;
-  'pyramid:flipped': (payload: FlipPayload) => void;
-  'drink:assigned': (payload: {
-    type?: 'confirm';
-    fromPlayerId?: string;
-    toPlayerId?: string;
-    playerId?: string;
-    shots: number;
-    room: RoomPublic;
-  }) => void;
-  'bluff:resolved': (payload: BluffPayload) => void;
   'error:message': (payload: { message: string }) => void;
 };
 
@@ -31,20 +21,7 @@ export type ClientToServerEvents = {
   'game:start': (payload: { code: string; playerId: string }) => void;
   'pyramid:flip': (payload: { code: string; playerId: string }) => void;
   'pyramid:replace': (payload: { code: string; playerId: string }) => void;
-  'drink:assign': (payload: {
-    code: string;
-    fromPlayerId: string;
-    toPlayerId: string;
-    shots?: number;
-    claimedValue?: CardValue;
-  }) => void;
-  'drink:confirm': (payload: { code: string; playerId: string; shots?: number }) => void;
-  'bluff:call': (payload: {
-    code: string;
-    accuserId: string;
-    targetPlayerId: string;
-    claimedValue: CardValue;
-  }) => void;
+  'game:finish': (payload: { code: string; playerId: string }) => void;
 };
 
 export type PiramideSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
@@ -56,7 +33,7 @@ function buildSocket(): PiramideSocket {
     transports: ['websocket'],
     autoConnect: false,
     reconnection: true,
-    reconnectionAttempts: 10,
+    reconnectionAttempts: Infinity,
     reconnectionDelay: 700,
   }) as PiramideSocket;
 }
@@ -77,7 +54,21 @@ export function connectSocket(): PiramideSocket {
 }
 
 export function disconnectSocket(): void {
-  if (socketInstance?.connected) {
-    socketInstance.disconnect();
+  // Tambien cancela una reconexion en curso.
+  socketInstance?.disconnect();
+}
+
+type HostAction = 'game:start' | 'game:finish' | 'pyramid:flip' | 'pyramid:replace';
+
+/** Evita que socket.io encole toques sin conexion y los ejecute todos juntos al volver. */
+export function emitWhenConnected(
+  event: HostAction,
+  payload: { code: string; playerId: string },
+): void {
+  const socket = getSocket();
+  if (!socket.connected) {
+    Alert.alert('Sin conexion', 'Reconectando con la sala. Intenta de nuevo en unos segundos.');
+    return;
   }
+  socket.emit(event, payload);
 }

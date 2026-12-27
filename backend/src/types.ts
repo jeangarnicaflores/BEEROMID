@@ -27,7 +27,6 @@ export interface Player {
   name: string;
   emoji: string;
   hand: Card[];
-  shotsReceived: number;
   connected: boolean;
 }
 
@@ -45,7 +44,7 @@ export interface GameConfig {
   shotsIncrement: 1 | 2;
 }
 
-export type GameStatus = 'LOBBY' | 'IN_PROGRESS' | 'FINISHED';
+export type GameStatus = 'LOBBY' | 'IN_PROGRESS';
 
 export type RowRule =
   | 'TOMA'
@@ -58,17 +57,11 @@ export interface PendingDrinkAction {
   rule: RowRule;
   shots: number;
   matchingPlayerIds: string[];
-  resolved: boolean;
 }
 
 export interface GameLogEntry {
   id: string;
-  type:
-    | 'SYSTEM'
-    | 'FLIP'
-    | 'DRINK_ASSIGNED'
-    | 'DRINK_CONFIRMED'
-    | 'BLUFF_RESOLVED';
+  type: 'SYSTEM' | 'FLIP';
   message: string;
   timestamp: number;
   payload?: Record<string, unknown>;
@@ -85,25 +78,4 @@ export interface GameRoom {
   deck: Card[];
   log: GameLogEntry[];
   pendingAction: PendingDrinkAction | null;
-}
-
-export interface FlipResult {
-  flipId: string;
-  card: Card;
-  row: number;
-  position: number;
-  rowRule: RowRule;
-  shots: number;
-  matchingPlayerIds: string[];
-  isLastCard: boolean;
-}
-
-export interface BluffResult {
-  accuserId: string;
-  targetPlayerId: string;
-  claimedValue: CardValue;
-  truthful: boolean;
-  penaltyShots: number;
-  penalizedPlayerId: string;
-  reason: string;
 }

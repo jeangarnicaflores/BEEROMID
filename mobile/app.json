@@ -6,11 +6,6 @@
     "icon": "./assets/logo/BEEROMID.png",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
-    "splash": {
-      "image": "./assets/logo/BEEROMID.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#080A26"
-    },
     "android": {
       "package": "com.mayisus.beeromid",
       "adaptiveIcon": {
@@ -20,10 +15,20 @@
       "versionCode": 2
     },
     "web": {
-      "favicon": "./assets/logo/BEEROMID.png"
+      "favicon": "./assets/logo/BEEROMID.png",
+      "output": "single"
     },
     "plugins": [
-      "expo-router"
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/logo/BEEROMID.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#080A26"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

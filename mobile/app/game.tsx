@@ -1,138 +1,58 @@
 import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import React, { useEffect } from 'react';
-import {
-  Alert,
-  Pressable,
-  SafeAreaView,
-  StatusBar,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { Pressable, SafeAreaView, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import PlayerHand from '../components/PlayerHand';
 import PyramidBoard from '../components/PyramidBoard';
+import RoundAction from '../components/RoundAction';
 import { theme } from '../constants/theme';
-import { connectSocket, getSocket } from '../services/socket';
+import { useRoomSocket } from '../hooks/useRoomSocket';
+import { emitWhenConnected } from '../services/socket';
 import { useGameStore } from '../store/gameStore';
-import { Card, FlipPayload, RoomPublic } from '../types/game';
 
 export default function GameScreen(): React.ReactElement {
   const router = useRouter();
   const topPadding = (StatusBar.currentHeight ?? 0) + 18;
 
-  const {
-    roomCode,
-    myPlayer,
-    isHost,
-    players,
-    myHand,
-    pyramid,
-    currentCard,
-    pendingAction,
-    roomStatus,
-    hydrateRoom,
-    applyFlip,
-    setMyHand,
-    setStats,
-  } = useGameStore(
-    useShallow((state) => ({
-      roomCode: state.roomCode,
-      myPlayer: state.myPlayer,
-      isHost: state.isHost,
-      players: state.players,
-      myHand: state.myHand,
-      pyramid: state.pyramid,
-      currentCard: state.currentCard,
-      pendingAction: state.pendingAction,
-      roomStatus: state.roomStatus,
-      hydrateRoom: state.hydrateRoom,
-      applyFlip: state.applyFlip,
-      setMyHand: state.setMyHand,
-      setStats: state.setStats,
-    })),
-  );
+  const { roomCode, myPlayer, isHost, players, myHand, pyramid, pendingAction, roomStatus } =
+    useGameStore(
+      useShallow((state) => ({
+        roomCode: state.roomCode,
+        myPlayer: state.myPlayer,
+        isHost: state.isHost,
+        players: state.players,
+        myHand: state.myHand,
+        pyramid: state.pyramid,
+        pendingAction: state.pendingAction,
+        roomStatus: state.roomStatus,
+      })),
+    );
+
+  useRoomSocket();
 
   useEffect(() => {
-    if (!roomCode || !myPlayer) {
-      router.replace('/');
-      return;
+    if (roomStatus === 'LOBBY') {
+      router.replace('/lobby');
     }
+  }, [roomStatus, router]);
 
-    const socket = connectSocket();
-    socket.emit('room:join', { code: roomCode, playerId: myPlayer.id });
-
-    const onRoomUpdated = (payload: { room: RoomPublic }) => {
-      hydrateRoom(payload.room);
-      if (payload.room.status === 'FINISHED') {
-        const ranking = [...payload.room.players]
-          .sort((a, b) => a.shotsReceived - b.shotsReceived)
-          .map((player) => ({
-            id: player.id,
-            name: player.name,
-            emoji: player.emoji,
-            shotsReceived: player.shotsReceived,
-          }));
-        setStats(ranking);
-        router.replace('/results');
-      }
-    };
-
-    const onHand = (payload: { playerId: string; hand: Card[] }) => {
-      if (payload.playerId === myPlayer.id) {
-        setMyHand(payload.hand);
-      }
-    };
-
-    const onFlipped = (payload: FlipPayload) => {
-      applyFlip(payload);
+  const flipId = pendingAction?.flipId;
+  useEffect(() => {
+    if (flipId) {
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    };
-
-    const onError = (payload: { message: string }) => {
-      Alert.alert('Error', payload.message);
-    };
-
-    socket.on('room:updated', onRoomUpdated);
-    socket.on('player:hand', onHand);
-    socket.on('pyramid:flipped', onFlipped);
-    socket.on('error:message', onError);
-
-    return () => {
-      socket.off('room:updated', onRoomUpdated);
-      socket.off('player:hand', onHand);
-      socket.off('pyramid:flipped', onFlipped);
-      socket.off('error:message', onError);
-    };
-  }, [roomCode, myPlayer, hydrateRoom, applyFlip, setMyHand, setStats, router]);
-
-  const canHostControl = isHost && roomStatus === 'IN_PROGRESS' && Boolean(myPlayer);
-  const pendingMatchesCount = pendingAction?.matchingPlayerIds.length ?? 0;
-  const canReplace =
-    canHostControl &&
-    Boolean(currentCard) &&
-    Boolean(pendingAction) &&
-    pendingMatchesCount === 0;
-
-  const emitFlip = (): void => {
-    if (!canHostControl || !myPlayer) {
-      return;
     }
-    getSocket().emit('pyramid:flip', {
-      code: roomCode,
-      playerId: myPlayer.id,
-    });
-  };
+  }, [flipId]);
 
-  const emitReplace = (): void => {
-    if (!canReplace || !myPlayer) {
-      return;
+  const canHostControl = isHost && roomStatus === 'IN_PROGRESS';
+  const canReplace = canHostControl && pendingAction?.matchingPlayerIds.length === 0;
+  const allFlipped =
+    pyramid.length > 0 && pyramid.every((row) => row.every((card) => card.faceUp));
+
+  const emitHostAction = (event: 'pyramid:flip' | 'pyramid:replace' | 'game:finish'): void => {
+    if (myPlayer) {
+      emitWhenConnected(event, { code: roomCode, playerId: myPlayer.id });
     }
-    getSocket().emit('pyramid:replace', {
-      code: roomCode,
-      playerId: myPlayer.id,
-    });
   };
 
   return (
@@ -142,19 +62,21 @@ export default function GameScreen(): React.ReactElement {
           <PyramidBoard pyramid={pyramid} />
         </View>
 
+        <RoundAction action={pendingAction} players={players} myPlayerId={myPlayer?.id ?? ''} />
+
         <View style={styles.controlsSection}>
           {isHost ? (
             <View style={styles.actionRow}>
               <Pressable
                 style={[styles.actionButton, styles.flipButton, !canHostControl && styles.disabled]}
-                onPress={emitFlip}
+                onPress={() => emitHostAction(allFlipped ? 'game:finish' : 'pyramid:flip')}
                 disabled={!canHostControl}
               >
-                <Text style={styles.actionText}>VOLTEAR</Text>
+                <Text style={styles.actionText}>{allFlipped ? 'TERMINAR' : 'VOLTEAR'}</Text>
               </Pressable>
               <Pressable
                 style={[styles.actionButton, styles.replaceButton, !canReplace && styles.disabled]}
-                onPress={emitReplace}
+                onPress={() => emitHostAction('pyramid:replace')}
                 disabled={!canReplace}
               >
                 <Text style={styles.actionText}>REEMPLAZAR</Text>
@@ -163,9 +85,7 @@ export default function GameScreen(): React.ReactElement {
           ) : null}
         </View>
 
-        <View style={styles.handSection}>
-          <PlayerHand hand={myHand} matchValue={currentCard?.value ?? null} />
-        </View>
+        <PlayerHand hand={myHand} matchValue={pendingAction?.cardValue ?? null} />
       </View>
     </SafeAreaView>
   );
@@ -182,8 +102,7 @@ const styles = StyleSheet.create({
     paddingBottom: 12,
   },
   boardSection: {
-    flex: 3.8,
-    justifyContent: 'flex-start',
+    flex: 1,
   },
   controlsSection: {
     paddingHorizontal: 6,
@@ -214,9 +133,5 @@ const styles = StyleSheet.create({
   },
   disabled: {
     opacity: 0.42,
-  },
-  handSection: {
-    flex: 1.5,
-    justifyContent: 'flex-end',
   },
 });

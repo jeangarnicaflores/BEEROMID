@@ -4,7 +4,8 @@ import { BACKEND_URL } from './backendUrl';
 
 const api = axios.create({
   baseURL: BACKEND_URL,
-  timeout: 12_000,
+  // Render gratis se duerme: el primer pedido puede tardar ~40 s.
+  timeout: 60_000,
 });
 
 export type CreateRoomInput = {

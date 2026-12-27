@@ -74,7 +74,6 @@ export class RoomController {
         name: player.name,
         emoji: player.emoji,
         connected: player.connected,
-        shotsReceived: player.shotsReceived,
         handCount: player.hand.length,
       })),
       pyramid: room.pyramid.map((row) =>

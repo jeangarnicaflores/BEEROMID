@@ -11,7 +11,7 @@ import { Server, Socket } from 'socket.io';
 import { BadRequestException } from '@nestjs/common';
 import { GameService } from './game.service';
 import { RoomService } from './room.service';
-import { CardValue, GameRoom } from './types';
+import { GameRoom, Player } from './types';
 
 type JoinPayload = {
   code: string;
@@ -41,9 +41,7 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
   handleDisconnect(client: Socket): void {
     const room = this.roomService.setPlayerDisconnected(client.id);
     if (room) {
-      this.server.to(room.code).emit('room:updated', {
-        room: this.toPublicRoom(room),
-      });
+      this.emitRoom(room);
     }
   }
 
@@ -54,7 +52,7 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
       const room = this.roomService.getRoom(code);
       const player =
-        payload.playerId && room.players.some((item) => item.id === payload.playerId)
+        payload.playerId
           ? this.roomService.attachSocketToPlayer(code, payload.playerId, client.id)
           : this.roomService.joinRoom(
               code,
@@ -63,12 +61,19 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
               client.id,
             ).player;
 
+      for (const leftRoom of this.roomService.detachSocketFromOtherRooms(client.id, code)) {
+        client.leave(leftRoom.code);
+        this.emitRoom(leftRoom);
+      }
+
       client.join(code);
       client.emit('room:joined', {
         roomCode: code,
         playerId: player.id,
       });
-      this.server.to(code).emit('room:updated', { room: this.toPublicRoom(room) });
+      // La mano se reenvia siempre: cubre reconexiones y pantallas recien montadas.
+      this.emitHand(room, player);
+      this.emitRoom(room);
     } catch (error) {
       this.emitError(client, error);
     }
@@ -88,20 +93,8 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
       this.gameService.startGame(code);
 
-      this.server.to(code).emit('game:started', {
-        room: this.toPublicRoom(room),
-      });
-      this.server.to(code).emit('room:updated', {
-        room: this.toPublicRoom(room),
-      });
-
-      room.players.forEach((player) => {
-        this.server.to(player.socketId).emit('player:hand', {
-          roomCode: room.code,
-          playerId: player.id,
-          hand: player.hand,
-        });
-      });
+      room.players.forEach((player) => this.emitHand(room, player));
+      this.emitRoom(room);
     } catch (error) {
       this.emitError(client, error);
     }
@@ -116,15 +109,8 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
       const code = this.normalizeCode(payload.code);
       const room = this.roomService.getRoom(code);
       this.ensureHost(room, payload.playerId);
-      const result = this.gameService.flipNextCard(code);
-
-      this.server.to(code).emit('pyramid:flipped', {
-        ...result,
-        room: this.toPublicRoom(room),
-      });
-      this.server.to(code).emit('room:updated', {
-        room: this.toPublicRoom(room),
-      });
+      this.gameService.flipNextCard(code);
+      this.emitRoom(room);
     } catch (error) {
       this.emitError(client, error);
     }
@@ -139,113 +125,44 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
       const code = this.normalizeCode(payload.code);
       const room = this.roomService.getRoom(code);
       this.ensureHost(room, payload.playerId);
-      const result = this.gameService.replaceLatestFlipCard(code);
-
-      this.server.to(code).emit('pyramid:flipped', {
-        ...result,
-        room: this.toPublicRoom(room),
-      });
-      this.server.to(code).emit('room:updated', {
-        room: this.toPublicRoom(room),
-      });
+      this.gameService.replaceLatestFlipCard(code);
+      this.emitRoom(room);
     } catch (error) {
       this.emitError(client, error);
     }
   }
 
-  @SubscribeMessage('drink:assign')
-  handleDrinkAssign(
+  @SubscribeMessage('game:finish')
+  handleGameFinish(
     @ConnectedSocket() client: Socket,
-    @MessageBody()
-    payload: {
-      code: string;
-      fromPlayerId: string;
-      toPlayerId: string;
-      shots?: number;
-      claimedValue?: CardValue;
-    },
+    @MessageBody() payload: { code: string; playerId: string },
   ): void {
     try {
       const code = this.normalizeCode(payload.code);
-      const assignment = this.gameService.assignDrink(
-        code,
-        payload.fromPlayerId,
-        payload.toPlayerId,
-        payload.shots,
-        payload.claimedValue,
-      );
       const room = this.roomService.getRoom(code);
+      this.ensureHost(room, payload.playerId);
+      this.gameService.finishGame(code);
 
-      this.server.to(code).emit('drink:assigned', {
-        ...assignment,
-        room: this.toPublicRoom(room),
-      });
-      this.server.to(code).emit('room:updated', {
-        room: this.toPublicRoom(room),
-      });
+      room.players.forEach((player) => this.emitHand(room, player));
+      this.emitRoom(room);
     } catch (error) {
       this.emitError(client, error);
     }
   }
 
-  @SubscribeMessage('drink:confirm')
-  handleDrinkConfirm(
-    @ConnectedSocket() client: Socket,
-    @MessageBody() payload: { code: string; playerId: string; shots?: number },
-  ): void {
-    try {
-      const code = this.normalizeCode(payload.code);
-      const confirmation = this.gameService.confirmDrink(
-        code,
-        payload.playerId,
-        payload.shots,
-      );
-      const room = this.roomService.getRoom(code);
-
-      this.server.to(code).emit('drink:assigned', {
-        type: 'confirm',
-        ...confirmation,
-        room: this.toPublicRoom(room),
-      });
-      this.server.to(code).emit('room:updated', {
-        room: this.toPublicRoom(room),
-      });
-    } catch (error) {
-      this.emitError(client, error);
-    }
+  private emitRoom(room: GameRoom): void {
+    this.server.to(room.code).emit('room:updated', { room: this.toPublicRoom(room) });
   }
 
-  @SubscribeMessage('bluff:call')
-  handleBluffCall(
-    @ConnectedSocket() client: Socket,
-    @MessageBody()
-    payload: {
-      code: string;
-      accuserId: string;
-      targetPlayerId: string;
-      claimedValue: CardValue;
-    },
-  ): void {
-    try {
-      const code = this.normalizeCode(payload.code);
-      const result = this.gameService.callBluff(
-        code,
-        payload.accuserId,
-        payload.targetPlayerId,
-        payload.claimedValue,
-      );
-      const room = this.roomService.getRoom(code);
-
-      this.server.to(code).emit('bluff:resolved', {
-        ...result,
-        room: this.toPublicRoom(room),
-      });
-      this.server.to(code).emit('room:updated', {
-        room: this.toPublicRoom(room),
-      });
-    } catch (error) {
-      this.emitError(client, error);
+  private emitHand(room: GameRoom, player: Player): void {
+    if (!player.connected || !player.socketId) {
+      return;
     }
+    this.server.to(player.socketId).emit('player:hand', {
+      roomCode: room.code,
+      playerId: player.id,
+      hand: player.hand,
+    });
   }
 
   private emitError(client: Socket, error: unknown): void {
@@ -282,7 +199,6 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
         id: player.id,
         name: player.name,
         emoji: player.emoji,
-        shotsReceived: player.shotsReceived,
         connected: player.connected,
         handCount: player.hand.length,
       })),

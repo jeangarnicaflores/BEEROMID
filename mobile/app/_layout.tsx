@@ -8,7 +8,6 @@ export default function RootLayout(): React.ReactElement {
     <>
       <StatusBar style="light" />
       <Stack
-        initialRouteName="index"
         screenOptions={{
           headerShown: false,
           headerStyle: { backgroundColor: theme.colors.bg },

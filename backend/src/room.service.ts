@@ -26,7 +26,6 @@ export class RoomService {
       name: hostName.trim() || 'Host',
       emoji: hostEmoji?.trim() || '🥃',
       hand: [],
-      shotsReceived: 0,
       connected: true,
     };
 
@@ -76,7 +75,6 @@ export class RoomService {
       name: desiredName,
       emoji: emoji?.trim() || '🍻',
       hand: [],
-      shotsReceived: 0,
       connected: true,
     };
 
@@ -105,6 +103,23 @@ export class RoomService {
     player.socketId = socketId;
     player.connected = true;
     return player;
+  }
+
+  /** Un socket solo puede estar en una sala: lo suelta de todas las demas. */
+  detachSocketFromOtherRooms(socketId: string, currentCode: string): GameRoom[] {
+    const leftRooms: GameRoom[] = [];
+    for (const room of this.rooms.values()) {
+      if (room.code === currentCode) {
+        continue;
+      }
+      const player = room.players.find((item) => item.socketId === socketId);
+      if (player) {
+        player.connected = false;
+        player.socketId = '';
+        leftRooms.push(room);
+      }
+    }
+    return leftRooms;
   }
 
   setPlayerDisconnected(socketId: string): GameRoom | null {

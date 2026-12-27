@@ -21,7 +21,6 @@ import {
   BACKEND_URL_IS_UNCONFIGURED,
   getBackendConfigHelpMessage,
 } from '../services/backendUrl';
-import { connectSocket } from '../services/socket';
 import { useGameStore } from '../store/gameStore';
 
 const EMOJIS = ['🥃', '🍺', '🍷', '🍹', '🍸', '🍻'];
@@ -73,12 +72,6 @@ export default function CreateScreen(): React.ReactElement {
         emoji: response.player.emoji,
       });
       hydrateRoom(response.room);
-
-      const socket = connectSocket();
-      socket.emit('room:join', {
-        code: response.room.code,
-        playerId: response.player.id,
-      });
 
       router.replace('/lobby');
     } catch (error) {

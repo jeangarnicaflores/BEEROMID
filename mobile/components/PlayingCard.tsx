@@ -109,7 +109,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   face: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',

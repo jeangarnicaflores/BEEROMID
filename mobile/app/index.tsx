@@ -1,4 +1,4 @@
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Animated, {
@@ -9,6 +9,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import PlayingCard from '../components/PlayingCard';
 import { theme } from '../constants/theme';
+import { disconnectSocket } from '../services/socket';
 import { useGameStore } from '../store/gameStore';
 
 function FloatingCard({
@@ -53,9 +54,13 @@ export default function HomeScreen(): React.ReactElement {
   const { width, height } = useWindowDimensions();
   const resetRoom = useGameStore((state) => state.resetRoom);
 
-  React.useEffect(() => {
-    resetRoom();
-  }, [resetRoom]);
+  // Volver al menu equivale a salir de la sala.
+  useFocusEffect(
+    React.useCallback(() => {
+      disconnectSocket();
+      resetRoom();
+    }, [resetRoom]),
+  );
 
   const sidePadding = 24;
   const maxLeft = Math.max(sidePadding, width - 96);

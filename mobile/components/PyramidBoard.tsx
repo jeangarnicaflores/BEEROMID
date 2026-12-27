@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo } from 'react';
-import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -14,8 +14,9 @@ interface PyramidBoardProps {
 }
 
 const BASE_CARD_WIDTH = 58;
-const BASE_ROW_GAP = 8;
-const BOARD_HORIZONTAL_PADDING = 24;
+const BASE_CARD_HEIGHT = 82;
+const BASE_GAP = 8;
+const BOARD_VERTICAL_PADDING = 8;
 
 function PyramidCell({
   card,
@@ -45,7 +46,7 @@ function PyramidCell({
 }
 
 export default function PyramidBoard({ pyramid }: PyramidBoardProps): React.ReactElement {
-  const { width } = useWindowDimensions();
+  const [board, setBoard] = useState({ width: 0, height: 0 });
 
   if (!pyramid.length) {
     return (
@@ -55,23 +56,35 @@ export default function PyramidBoard({ pyramid }: PyramidBoardProps): React.Reac
     );
   }
 
-  const maxCardsInRow = useMemo(
-    () => pyramid.reduce((max, row) => Math.max(max, row.length), 0),
-    [pyramid],
+  const maxCardsInRow = pyramid.reduce((max, row) => Math.max(max, row.length), 0);
+  const neededWidth = maxCardsInRow * (BASE_CARD_WIDTH + BASE_GAP) - BASE_GAP;
+  const neededHeight = pyramid.length * (BASE_CARD_HEIGHT + BASE_GAP) - BASE_GAP;
+  const boardScale = Math.max(
+    0,
+    Math.min(
+      1,
+      board.width / neededWidth,
+      (board.height - BOARD_VERTICAL_PADDING * 2) / neededHeight,
+    ),
   );
-  const availableWidth = Math.max(280, width - BOARD_HORIZONTAL_PADDING);
-  const neededWidth =
-    maxCardsInRow * BASE_CARD_WIDTH + Math.max(0, maxCardsInRow - 1) * BASE_ROW_GAP;
-  const boardScale = neededWidth > 0 ? Math.min(1, availableWidth / neededWidth) : 1;
-  const rowGap = Math.max(6, Math.round(BASE_ROW_GAP * boardScale));
-  const verticalGap = Math.max(6, Math.round(8 * boardScale));
+  const gap = BASE_GAP * boardScale;
+  // transform no cambia el layout, asi que cada celda reserva el tamano ya escalado.
+  const cellSize = {
+    width: BASE_CARD_WIDTH * boardScale,
+    height: BASE_CARD_HEIGHT * boardScale,
+  };
 
   return (
-    <View style={[styles.container, { gap: verticalGap }]}>
+    <View
+      style={[styles.container, { gap }]}
+      onLayout={({ nativeEvent: { layout } }) =>
+        setBoard({ width: layout.width, height: layout.height })
+      }
+    >
       {pyramid.map((row, rowIndex) => (
-        <View key={`row-${rowIndex}`} style={[styles.row, { gap: rowGap }]}>
+        <View key={`row-${rowIndex}`} style={[styles.row, { gap }]}>
           {row.map((card) => (
-            <View key={`${card.row}-${card.position}`} style={styles.cardWrap}>
+            <View key={`${card.row}-${card.position}`} style={[styles.cardWrap, cellSize]}>
               <PyramidCell card={card} boardScale={boardScale} />
             </View>
           ))}
@@ -83,16 +96,15 @@ export default function PyramidBoard({ pyramid }: PyramidBoardProps): React.Reac
 
 const styles = StyleSheet.create({
   container: {
+    flex: 1,
     width: '100%',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 8,
+    paddingVertical: BOARD_VERTICAL_PADDING,
   },
   row: {
     flexDirection: 'row',
     justifyContent: 'center',
-    gap: 8,
   },
   cardWrap: {
     alignItems: 'center',

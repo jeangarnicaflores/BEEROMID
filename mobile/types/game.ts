@@ -25,7 +25,6 @@ export interface Player {
   id: string;
   name: string;
   emoji: string;
-  shotsReceived: number;
   connected: boolean;
   handCount: number;
 }
@@ -52,14 +51,13 @@ export interface PendingAction {
   rule: RowRule;
   shots: number;
   matchingPlayerIds: string[];
-  resolved: boolean;
 }
 
 export interface RoomPublic {
   code: string;
   hostId: string;
   config: GameConfig;
-  status: 'LOBBY' | 'IN_PROGRESS' | 'FINISHED';
+  status: 'LOBBY' | 'IN_PROGRESS';
   currentFlipIndex: number;
   players: Player[];
   pyramid: PyramidCardPublic[][];
@@ -70,27 +68,4 @@ export interface RoomPublic {
     timestamp: number;
   }>;
   pendingAction: PendingAction | null;
-}
-
-export interface FlipPayload {
-  flipId: string;
-  card: Card;
-  row: number;
-  position: number;
-  rowRule: RowRule;
-  shots: number;
-  matchingPlayerIds: string[];
-  isLastCard: boolean;
-  room: RoomPublic;
-}
-
-export interface BluffPayload {
-  accuserId: string;
-  targetPlayerId: string;
-  claimedValue: CardValue;
-  truthful: boolean;
-  penaltyShots: number;
-  penalizedPlayerId: string;
-  reason: string;
-  room: RoomPublic;
 }

@@ -79,7 +79,7 @@ export default function PlayerHand({
           ))}
         </ScrollView>
       ) : (
-        <Text style={styles.empty}>Todavia no recibiste cartas.</Text>
+        <Text style={styles.empty}>No tienes cartas en esta partida. Juegas en la proxima.</Text>
       )}
     </View>
   );

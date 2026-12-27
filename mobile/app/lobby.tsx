@@ -11,9 +11,9 @@ import {
 } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { theme } from '../constants/theme';
-import { connectSocket, getSocket } from '../services/socket';
+import { useRoomSocket } from '../hooks/useRoomSocket';
+import { emitWhenConnected } from '../services/socket';
 import { useGameStore } from '../store/gameStore';
-import { RoomPublic } from '../types/game';
 
 const MIN_PLAYERS_TO_START = 2;
 
@@ -26,7 +26,6 @@ export default function LobbyScreen(): React.ReactElement {
     myPlayer,
     isHost,
     roomStatus,
-    hydrateRoom,
   } = useGameStore(
     useShallow((state) => ({
       roomCode: state.roomCode,
@@ -34,40 +33,16 @@ export default function LobbyScreen(): React.ReactElement {
       myPlayer: state.myPlayer,
       isHost: state.isHost,
       roomStatus: state.roomStatus,
-      hydrateRoom: state.hydrateRoom,
     })),
   );
 
+  useRoomSocket();
+
   useEffect(() => {
-    if (!roomCode || !myPlayer) {
-      router.replace('/');
-      return;
-    }
-
-    const socket = connectSocket();
-    socket.emit('room:join', { code: roomCode, playerId: myPlayer.id });
-
-    const onRoomUpdated = (payload: { room: RoomPublic }) => {
-      hydrateRoom(payload.room);
-    };
-    const onGameStarted = (payload: { room: RoomPublic }) => {
-      hydrateRoom(payload.room);
+    if (roomStatus === 'IN_PROGRESS') {
       router.replace('/game');
-    };
-    const onError = (payload: { message: string }) => {
-      Alert.alert('Error', payload.message);
-    };
-
-    socket.on('room:updated', onRoomUpdated);
-    socket.on('game:started', onGameStarted);
-    socket.on('error:message', onError);
-
-    return () => {
-      socket.off('room:updated', onRoomUpdated);
-      socket.off('game:started', onGameStarted);
-      socket.off('error:message', onError);
-    };
-  }, [roomCode, myPlayer, hydrateRoom, router]);
+    }
+  }, [roomStatus, router]);
 
   const onStartGame = (): void => {
     if (!myPlayer) {
@@ -80,11 +55,7 @@ export default function LobbyScreen(): React.ReactElement {
       );
       return;
     }
-    const socket = getSocket();
-    socket.emit('game:start', {
-      code: roomCode,
-      playerId: myPlayer.id,
-    });
+    emitWhenConnected('game:start', { code: roomCode, playerId: myPlayer.id });
   };
 
   return (
